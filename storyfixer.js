@@ -183,6 +183,7 @@ function injectStyles() {
       font-size: 13px;
       color: #333;
       white-space: pre-wrap;
+      word-wrap: break-word;
       max-height: 200px;
       overflow-y: auto;
     }

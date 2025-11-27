@@ -3,73 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StoryFixer Test Page</title>
+    <title>Story Writer</title>
     <style>
         body {
-            font-family: Georgia, serif;
             max-width: 800px;
-            margin: 50px auto;
+            margin: 40px auto;
             padding: 20px;
             line-height: 1.6;
+            font-size: 16px;
         }
-        h1 {
-            color: #333;
-        }
-        p {
-            margin: 20px 0;
-        }
-        .editable {
-            background: #f9f9f9;
-            padding: 20px;
-            border-radius: 4px;
-            border: 1px solid #e0e0e0;
-        }
-        .instructions {
-            background: #fffde7;
-            padding: 15px;
-            border-radius: 4px;
-            border: 1px solid #f9a825;
-            margin-bottom: 30px;
+        .story {
+            outline: none;
+            min-height: 80vh;
+            white-space: pre-wrap;
         }
     </style>
 </head>
 <body>
-    <h1>StoryFixer Test Page</h1>
-
-    <div class="instructions">
-        <strong>Instructions:</strong>
-        <ol>
-            <li>Select any text below</li>
-            <li>A popup will appear</li>
-            <li>Click ⚙️ to enter your Grok API key (first time only)</li>
-            <li>Choose a model</li>
-            <li>Type instructions like "Make this more dramatic" or "Fix grammar"</li>
-            <li>Click "Refine" and wait for the result</li>
-            <li>Accept or reject the changes</li>
-        </ol>
-    </div>
-
-    <div class="editable">
-        <h2>Sample Story</h2>
-
-        <p>The old house stood on the hill. It was big and dark. Nobody lived there anymore because it was too scary. The windows were broken and the door was hanging open.</p>
-
-        <p>One day, a young boy named Tom decided to go inside. He was curious about what was in there. His friends told him not to go, but he didn't listen. He walked up to the door and pushed it open.</p>
-
-        <p>Inside, it was very dark and dusty. Tom could hear strange noises coming from upstairs. He was scared but he kept going. When he reached the second floor, he saw a light coming from under one of the doors.</p>
-
-        <p>He opened the door slowly. Inside was a old man sitting in a chair. The man looked up and smiled at Tom. "I've been waiting for someone to visit," the old man said.</p>
-    </div>
-
-    <h2>Try Selecting Text Above</h2>
-    <p>Select any paragraph or sentence and try refining it with prompts like:</p>
-    <ul>
-        <li>"Make this more suspenseful"</li>
-        <li>"Improve the grammar and flow"</li>
-        <li>"Make it more vivid and descriptive"</li>
-        <li>"Simplify this for younger readers"</li>
-        <li>"Add more sensory details"</li>
-    </ul>
+    <div class="story" contenteditable="true">story starts here...</div>
 
     <script src="storyfixer.js"></script>
 </body>
