@@ -7,6 +7,8 @@
 // CONFIGURATION (Edit these as needed)
 // ============================================================================
 
+const API_KEY = ""; // Add your Grok API key here
+
 const SYSTEM_PROMPT = `You are a helpful writing assistant that refines and improves text based on user instructions.
 Your goal is to enhance clarity, flow, and quality while maintaining the author's voice and intent.
 Return ONLY the refined text without explanations or comments.`;
@@ -29,8 +31,7 @@ const GROK_MODELS = [
 let selectedText = "";
 let selectionRange = null;
 let conversationHistory = [];
-let apiKey = localStorage.getItem('storyfixer_api_key') || "";
-let currentModel = localStorage.getItem('storyfixer_model') || GROK_MODELS[0].id;
+let currentModel = GROK_MODELS[0].id;
 let popupElement = null;
 let contextMode = 'selected'; // 'selected', 'above', 'full'
 
@@ -41,6 +42,7 @@ let contextMode = 'selected'; // 'selected', 'above', 'full'
 (function() {
   injectStyles();
   createUI();
+  createSaveButton();
   attachEventListeners();
 })();
 
@@ -188,24 +190,6 @@ function injectStyles() {
       overflow-y: auto;
     }
 
-    .sf-settings {
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid #e0e0e0;
-      display: none;
-      margin-bottom: 8px;
-    }
-
-    .sf-settings.visible {
-      display: block;
-    }
-
-    .sf-settings-label {
-      font-size: 12px;
-      color: #666;
-      margin-bottom: 4px;
-    }
-
     .sf-loading {
       font-size: 12px;
       color: #666;
@@ -216,6 +200,27 @@ function injectStyles() {
       font-size: 12px;
       color: #d32f2f;
       margin-top: 4px;
+    }
+
+    #sf-save-button {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      padding: 12px 20px;
+      background: #0066cc;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      z-index: 999998;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    }
+
+    #sf-save-button:hover {
+      background: #0052a3;
     }
   `;
 
@@ -230,6 +235,14 @@ function injectStyles() {
 
 function createUI() {
   // UI will be created dynamically when needed
+}
+
+function createSaveButton() {
+  const saveBtn = document.createElement('button');
+  saveBtn.id = 'sf-save-button';
+  saveBtn.textContent = '💾 Save Story';
+  saveBtn.addEventListener('click', saveStory);
+  document.body.appendChild(saveBtn);
 }
 
 // ============================================================================
@@ -248,13 +261,6 @@ function attachPopupEventListeners() {
   // Model selection
   popupElement.querySelector('#sf-model-select').addEventListener('change', (e) => {
     currentModel = e.target.value;
-    localStorage.setItem('storyfixer_model', currentModel);
-  });
-
-  // API Key
-  popupElement.querySelector('#sf-api-key').addEventListener('input', (e) => {
-    apiKey = e.target.value;
-    localStorage.setItem('storyfixer_api_key', apiKey);
   });
 
   // Context mode radio buttons
@@ -262,11 +268,6 @@ function attachPopupEventListeners() {
     radio.addEventListener('change', (e) => {
       contextMode = e.target.value;
     });
-  });
-
-  // Settings toggle
-  popupElement.querySelector('#sf-settings-toggle').addEventListener('click', () => {
-    popupElement.querySelector('#sf-settings').classList.toggle('visible');
   });
 
   // New thread
@@ -331,18 +332,12 @@ function showPopup() {
         ${GROK_MODELS.map(m => `<option value="${m.id}">${m.name}</option>`).join('')}
       </select>
       <button class="sf-btn sf-btn-secondary sf-btn-small" id="sf-new-thread">New Thread</button>
-      <button class="sf-btn sf-btn-secondary sf-btn-small" id="sf-settings-toggle">⚙️</button>
     </div>
 
     <div class="sf-context-options">
       <label><input type="radio" name="sf-context" value="selected" checked> Selected</label>
       <label><input type="radio" name="sf-context" value="above"> + Above</label>
       <label><input type="radio" name="sf-context" value="full"> Full doc</label>
-    </div>
-
-    <div class="sf-settings" id="sf-settings">
-      <div class="sf-settings-label">Grok API Key:</div>
-      <input type="password" class="sf-input" id="sf-api-key" placeholder="Enter your Grok API key" style="min-height: auto;">
     </div>
 
     <textarea class="sf-input" id="sf-prompt" placeholder="Enter instructions (e.g., 'Make this more concise' or 'Fix grammar')"></textarea>
@@ -384,7 +379,6 @@ function showPopup() {
 
   // Set values
   popupElement.querySelector('#sf-model-select').value = currentModel;
-  popupElement.querySelector('#sf-api-key').value = apiKey;
   popupElement.querySelector(`input[name="sf-context"][value="${contextMode}"]`).checked = true;
   updateThreadInfo();
 
@@ -468,15 +462,15 @@ function buildMessages(selectedText, userPrompt) {
 // ============================================================================
 
 async function callGrokAPI(messages) {
-  if (!apiKey) {
-    throw new Error('API key not set. Click ⚙️ to add your Grok API key.');
+  if (!API_KEY) {
+    throw new Error('API key not set. Please add your Grok API key at the top of storyfixer.js');
   }
 
   const response = await fetch(GROK_API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`
+      'Authorization': `Bearer ${API_KEY}`
     },
     body: JSON.stringify({
       model: currentModel,
@@ -583,4 +577,62 @@ function showError(message) {
     errorDiv.textContent = message;
     errorDiv.style.display = 'block';
   }
+}
+
+// ============================================================================
+// SAVE FUNCTIONALITY
+// ============================================================================
+
+function saveStory() {
+  const storyElement = document.querySelector('.story');
+  if (!storyElement) {
+    alert('No story element found');
+    return;
+  }
+
+  const storyContent = storyElement.innerHTML;
+
+  // Get current filename or use default
+  const currentPath = window.location.pathname;
+  const currentFilename = currentPath.split('/').pop() || 'story.html';
+
+  // Create HTML content
+  const htmlContent = `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Story Writer</title>
+    <style>
+        body {
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            line-height: 1.6;
+            font-size: 16px;
+        }
+        .story {
+            outline: none;
+            min-height: 80vh;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="story" contenteditable="true">${storyContent}</div>
+
+    <script src="storyfixer.js"></script>
+</body>
+</html>`;
+
+  // Create blob and download
+  const blob = new Blob([htmlContent], { type: 'text/html' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = currentFilename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
