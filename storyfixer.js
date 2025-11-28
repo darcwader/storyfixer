@@ -580,15 +580,36 @@ async function handleRefineSubmit() {
 
   try {
     const messages = buildMessages(selectedText, prompt);
-    const refinedText = await callGrokAPI(messages);
-
-    // Auto-apply logic
-    applyChanges(refinedText);
     
+    // Prepare DOM for streaming
     hideDialog();
+    if (selectionRange) {
+      selectionRange.deleteContents();
+      const textNode = document.createTextNode('');
+      selectionRange.insertNode(textNode);
+      
+      // Stream response
+      await streamGrokAPI(messages, (chunk) => {
+        textNode.nodeValue += chunk;
+      });
 
+      // Cleanup selection
+      selectionRange.setStartAfter(textNode);
+      selectionRange.collapse(true);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(selectionRange);
+      
+      // Clear state
+      selectedText = "";
+      hideToolbar();
+    }
   } catch (error) {
     showError(error.message);
+    // If dialog was hidden, we might want to show error somewhere else or alert
+    if (!document.querySelector('.sf-dialog-overlay.visible')) {
+      alert('Error refining text: ' + error.message);
+    }
   } finally {
     submitBtn.disabled = false;
     promptInput.disabled = false;
@@ -596,29 +617,72 @@ async function handleRefineSubmit() {
   }
 }
 
+async function streamGrokAPI(messages, onChunk) {
+  if (!API_KEY) {
+    throw new Error('API key not set. Please add your Grok API key at the top of storyfixer.js');
+  }
+
+  const response = await fetch(GROK_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${API_KEY}`
+    },
+    body: JSON.stringify({
+      model: currentModel,
+      messages: messages,
+      temperature: 0.7,
+      stream: true
+    })
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error?.message || 'API request failed');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop(); // Keep incomplete line
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed === "data: [DONE]") continue;
+      if (trimmed.startsWith("data: ")) {
+        try {
+          const json = JSON.parse(trimmed.substring(6));
+          const content = json.choices[0]?.delta?.content || "";
+          if (content) {
+            onChunk(content);
+          }
+        } catch (e) {
+          console.error("Error parsing stream chunk", e);
+        }
+      }
+    }
+  }
+}
+
 function applyChanges(newText) {
+  // Deprecated in favor of streaming logic within handleRefineSubmit
+  // Kept for reference or fallback if needed
   if (selectionRange) {
-    // We need to restore the range if it was lost (it might be if dialog took focus)
-    // But since we kept selectionRange in a variable, we can use it.
-    // However, the DOM might have changed? Unlikely if we didn't edit.
-    
-    // Note: execCommand 'insertText' is better for undo history, but we are replacing a range.
-    // Let's try standard DOM manipulation.
-    
     selectionRange.deleteContents();
-    // Insert text node
     const textNode = document.createTextNode(newText);
     selectionRange.insertNode(textNode);
-    
-    // Clean up
-    selectionRange.collapse(false); // Move cursor to end
+    selectionRange.collapse(false);
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(selectionRange);
-    
-    // Clear selection state
     selectedText = "";
-    // hideToolbar() will be called by selection change event eventually, or we force it.
     hideToolbar();
   }
 }
