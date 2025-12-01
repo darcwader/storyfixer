@@ -1,0 +1,10 @@
+# API Key Configuration
+config.js
+
+# macOS
+.DS_Store
+
+# Editor
+*.swp
+*.swo
+*~
