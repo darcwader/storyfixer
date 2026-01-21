@@ -1178,6 +1178,18 @@ function saveStory() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Story</title>
+  <style>
+    body { margin: 0; padding: 40px; background: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    .story { max-width: 800px; margin: 0 auto; background: white; padding: 60px; box-shadow: 0 1px 3px rgba(0,0,0,0.12); font-size: 11pt; line-height: 1.6; }
+    .story h1 { font-size: 24pt; margin: 0 0 16px; }
+    .story h2 { font-size: 18pt; margin: 24px 0 12px; }
+    .story h3 { font-size: 14pt; margin: 20px 0 10px; }
+    .story p { margin: 0 0 12px; }
+    .story ul, .story ol { margin: 0 0 12px; padding-left: 24px; }
+    .story li { margin: 4px 0; }
+    .story b, .story strong { font-weight: 600; }
+    .story img { max-width: 100%; height: auto; }
+  </style>
 </head>
 <body>
   <div class="story" contenteditable="true">${storyContent}</div>
