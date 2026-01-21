@@ -11,18 +11,50 @@ const API_KEY = window.API_KEY || localStorage.getItem('storyfixer_api_key') || 
 
 const SYSTEM_PROMPT = `You are a helpful writing assistant that refines and improves text based on user instructions.
 Your goal is to enhance clarity, flow, and quality while maintaining the author's voice and intent.
-Return ONLY the refined text without explanations or comments.`;
+Return ONLY the refined text as HTML. Use <p> for paragraphs, <ul>/<li> for bullet lists, <ol>/<li> for numbered lists, <b> for bold, <i> for italic, <h1>/<h2>/<h3> for headings.`;
 
-const GROK_API_URL = "https://api.x.ai/v1/chat/completions";
+const API_URL = "https://openrouter.ai/api/v1/chat/completions";
 
-const GROK_MODELS = [
-  { id: "grok-4-0709", name: "Grok 4" },
-  { id: "grok-4-1-fast-non-reasoning", name: "Grok 4.1 Fast" },
-  { id: "grok-code-fast-1", name: "Grok Code Fast" },
-  { id: "grok-3", name: "Grok 3" },
-  { id: "grok-3-mini", name: "Grok 3 Mini" },
-  { id: "grok-2-vision-1212", name: "Grok 2 Vision" }
-];
+// Prices per million tokens, context in thousands
+const PROVIDERS = {
+  anthropic: {
+    name: "Anthropic",
+    models: [
+      { id: "anthropic/claude-opus-4.5", name: "Opus 4.5", inputPrice: 5, outputPrice: 25, context: 200 },
+      { id: "anthropic/claude-sonnet-4.5", name: "Sonnet 4.5", inputPrice: 3, outputPrice: 15, context: 200 }
+    ]
+  },
+  google: {
+    name: "Google",
+    models: [
+      { id: "google/gemini-3-flash-preview", name: "Gemini 3 Flash", inputPrice: 0.5, outputPrice: 3, context: 1000 }
+    ]
+  },
+  openai: {
+    name: "OpenAI",
+    models: [
+      { id: "openai/gpt-4o", name: "GPT-4o", inputPrice: 2.5, outputPrice: 10, context: 128 }
+    ]
+  },
+  xai: {
+    name: "xAI",
+    models: [
+      { id: "x-ai/grok-4.1-fast", name: "Grok 4.1 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 131 }
+    ]
+  },
+  deepseek: {
+    name: "DeepSeek",
+    models: [
+      { id: "deepseek/deepseek-v3.2", name: "V3.2", inputPrice: 0.25, outputPrice: 0.38, context: 128 }
+    ]
+  },
+  moonshot: {
+    name: "Moonshot",
+    models: [
+      { id: "moonshotai/kimi-k2", name: "Kimi K2", inputPrice: 0.5, outputPrice: 2.4, context: 128 }
+    ]
+  }
+};
 
 // ============================================================================
 // STATE
@@ -31,11 +63,13 @@ const GROK_MODELS = [
 let selectedText = "";
 let selectionRange = null;
 let conversationHistory = [];
-let currentModel = localStorage.getItem('storyfixer_last_model') || GROK_MODELS[0].id;
+let currentProvider = localStorage.getItem('storyfixer_provider') || 'anthropic';
+let currentModel = localStorage.getItem('storyfixer_model') || PROVIDERS.anthropic.models[0].id;
 let floatingToolbar = null;
 let dialogElement = null;
 let contextMode = 'selected'; // 'selected', 'above', 'full'
 let threadTokens = 0;
+let sessionCost = 0;
 
 // ============================================================================
 // MAIN INITIALIZATION
@@ -136,9 +170,24 @@ function injectStyles() {
       border-radius: 4px;
     }
 
-    .sf-top-stats #sf-token-count {
+    .sf-top-stats span {
       font-weight: 600;
       color: #333;
+    }
+
+    .sf-top-loader {
+      display: flex;
+      align-items: center;
+      margin-right: 8px;
+    }
+
+    .sf-top-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid #e0e0e0;
+      border-top-color: #1a73e8;
+      border-radius: 50%;
+      animation: sf-spin 0.8s linear infinite;
     }
 
     /* Document Layout - Google Docs style */
@@ -439,16 +488,23 @@ function createTopToolbar() {
 
     <div class="sf-top-spacer"></div>
 
-    <select class="sf-top-select" id="sf-model-select" title="AI Model">
-      ${GROK_MODELS.map(m => `<option value="${m.id}">${m.name}</option>`).join('')}
+    <div class="sf-top-loader" id="sf-loader" style="display:none;">
+      <div class="sf-top-spinner"></div>
+    </div>
+
+    <select class="sf-top-select" id="sf-provider-select" title="Provider">
+      ${Object.entries(PROVIDERS).map(([key, p]) => `<option value="${key}">${p.name}</option>`).join('')}
     </select>
+    <select class="sf-top-select" id="sf-model-select" title="Model"></select>
 
     <div class="sf-top-divider"></div>
 
-    <span class="sf-top-stats" id="sf-thread-stats" title="Thread context usage">
-      <span id="sf-token-count">0</span> tokens
+    <span class="sf-top-stats" id="sf-tokens-display" title="Click to reset context" style="cursor:pointer;">
+      <span id="sf-token-value">0 tok (0%)</span>
     </span>
-    <button class="sf-top-btn" id="sf-reset-btn" title="Reset thread context">Reset</button>
+    <span class="sf-top-stats" id="sf-cost-display" title="Click to reset cost" style="cursor:pointer;">
+      $<span id="sf-cost-value">0.00</span>
+    </span>
 
     <div class="sf-top-divider"></div>
 
@@ -458,8 +514,9 @@ function createTopToolbar() {
 
   document.body.insertBefore(toolbar, document.body.firstChild);
 
-  // Set current model
-  document.getElementById('sf-model-select').value = currentModel;
+  // Set current provider and populate models
+  document.getElementById('sf-provider-select').value = currentProvider;
+  updateModelDropdown();
 
   // Attach listeners
   attachTopToolbarListeners();
@@ -487,14 +544,24 @@ function attachTopToolbarListeners() {
   // Image button
   document.querySelector('[data-action="image"]')?.addEventListener('click', showImageDialog);
 
+  // Provider selection
+  document.getElementById('sf-provider-select')?.addEventListener('change', (e) => {
+    currentProvider = e.target.value;
+    localStorage.setItem('storyfixer_provider', currentProvider);
+    updateModelDropdown();
+  });
+
   // Model selection
   document.getElementById('sf-model-select')?.addEventListener('change', (e) => {
     currentModel = e.target.value;
-    localStorage.setItem('storyfixer_last_model', currentModel);
+    localStorage.setItem('storyfixer_model', currentModel);
   });
 
-  // Reset thread button
-  document.getElementById('sf-reset-btn')?.addEventListener('click', resetThread);
+  // Tokens display - click to reset context
+  document.getElementById('sf-tokens-display')?.addEventListener('click', resetContext);
+
+  // Cost display - click to reset cost
+  document.getElementById('sf-cost-display')?.addEventListener('click', resetCost);
 
   // Save button
   document.getElementById('sf-save-btn')?.addEventListener('click', saveStory);
@@ -503,27 +570,75 @@ function attachTopToolbarListeners() {
   document.getElementById('sf-key-btn')?.addEventListener('click', setApiKey);
 }
 
+function updateModelDropdown() {
+  const modelSelect = document.getElementById('sf-model-select');
+  if (!modelSelect) return;
+
+  const models = PROVIDERS[currentProvider]?.models || [];
+  modelSelect.innerHTML = models.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+
+  // Set current model if it belongs to this provider, otherwise use first
+  const modelExists = models.some(m => m.id === currentModel);
+  if (!modelExists && models.length > 0) {
+    currentModel = models[0].id;
+    localStorage.setItem('storyfixer_model', currentModel);
+  }
+  modelSelect.value = currentModel;
+}
+
+function resetContext() {
+  threadTokens = 0;
+  conversationHistory = [];
+  updateTokensDisplay();
+}
+
+function resetCost() {
+  sessionCost = 0;
+  updateCostDisplay();
+}
+
+function updateTokensDisplay() {
+  const el = document.getElementById('sf-token-value');
+  if (el) {
+    const modelInfo = getCurrentModelPricing();
+    const contextWindow = (modelInfo.context || 128) * 1000; // context is in K
+    const percent = Math.min(100, (threadTokens / contextWindow) * 100).toFixed(0);
+    el.textContent = `${threadTokens.toLocaleString()} tok (${percent}%)`;
+  }
+}
+
+function updateCostDisplay() {
+  const el = document.getElementById('sf-cost-value');
+  if (el) {
+    el.textContent = sessionCost.toFixed(4);
+  }
+}
+
+function showLoader() {
+  const el = document.getElementById('sf-loader');
+  if (el) el.style.display = 'flex';
+}
+
+function hideLoader() {
+  const el = document.getElementById('sf-loader');
+  if (el) el.style.display = 'none';
+}
+
+function getCurrentModelPricing() {
+  const provider = PROVIDERS[currentProvider];
+  if (!provider) return { inputPrice: 0, outputPrice: 0, context: 128 };
+  const model = provider.models.find(m => m.id === currentModel);
+  return model || { inputPrice: 0, outputPrice: 0, context: 128 };
+}
+
 function setApiKey() {
   const currentKey = API_KEY ? `${API_KEY.substring(0, 10)}...` : 'Not set';
-  const key = prompt(`Current: ${currentKey}\n\nEnter xAI API key:\n(Get one at console.x.ai)`);
+  const key = prompt(`Current: ${currentKey}\n\nEnter OpenRouter API key:\n(Get one at openrouter.ai)`);
 
   if (key && key.trim()) {
     localStorage.setItem('storyfixer_api_key', key.trim());
     alert('API key saved! Reloading...');
     location.reload();
-  }
-}
-
-function resetThread() {
-  conversationHistory = [];
-  threadTokens = 0;
-  updateTokenDisplay();
-}
-
-function updateTokenDisplay() {
-  const el = document.getElementById('sf-token-count');
-  if (el) {
-    el.textContent = threadTokens.toLocaleString();
   }
 }
 
@@ -872,23 +987,28 @@ async function handleRefineSubmit() {
   errorDiv.style.display = 'none';
 
   try {
-    const messages = buildMessages(selectedText, prompt);
+    const { messages, userContent } = buildMessages(selectedText, prompt);
 
     hideDialog();
+    showLoader();
+
     if (selectionRange) {
       selectionRange.deleteContents();
-      const textNode = document.createTextNode('');
-      selectionRange.insertNode(textNode);
 
-      await streamGrokAPI(messages, (chunk) => {
-        textNode.nodeValue += chunk;
-      });
+      const assistantResponse = await streamAPI(messages, () => {});
 
-      selectionRange.setStartAfter(textNode);
-      selectionRange.collapse(true);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(selectionRange);
+      // Store in conversation history
+      conversationHistory.push({ role: 'user', content: userContent });
+      conversationHistory.push({ role: 'assistant', content: assistantResponse });
+
+      // Insert parsed HTML
+      const temp = document.createElement('span');
+      temp.innerHTML = assistantResponse;
+      const fragment = document.createDocumentFragment();
+      while (temp.firstChild) {
+        fragment.appendChild(temp.firstChild);
+      }
+      selectionRange.insertNode(fragment);
 
       selectedText = "";
       hideFloatingToolbar();
@@ -899,18 +1019,19 @@ async function handleRefineSubmit() {
       alert('Error: ' + error.message);
     }
   } finally {
+    hideLoader();
     submitBtn.disabled = false;
     promptInput.disabled = false;
     loading.style.display = 'none';
   }
 }
 
-async function streamGrokAPI(messages, onChunk) {
+async function streamAPI(messages, onChunk) {
   if (!API_KEY) {
     throw new Error('API key not set. Click "Set Key" in toolbar.');
   }
 
-  const response = await fetch(GROK_API_URL, {
+  const response = await fetch(API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -933,6 +1054,8 @@ async function streamGrokAPI(messages, onChunk) {
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let totalContent = "";
+  let inputTokens = 0;
+  let outputTokens = 0;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -955,8 +1078,8 @@ async function streamGrokAPI(messages, onChunk) {
           }
           // Track usage if provided
           if (json.usage) {
-            threadTokens += (json.usage.prompt_tokens || 0) + (json.usage.completion_tokens || 0);
-            updateTokenDisplay();
+            inputTokens = json.usage.prompt_tokens || 0;
+            outputTokens = json.usage.completion_tokens || 0;
           }
         } catch (e) {
           console.error("Parse error:", e);
@@ -965,12 +1088,22 @@ async function streamGrokAPI(messages, onChunk) {
     }
   }
 
+  // Calculate cost
+  const pricing = getCurrentModelPricing();
   // Estimate tokens if not provided (~4 chars per token)
-  if (totalContent.length > 0) {
-    const estimatedTokens = Math.ceil(totalContent.length / 4);
-    threadTokens += estimatedTokens;
-    updateTokenDisplay();
-  }
+  if (inputTokens === 0) inputTokens = Math.ceil(messages.reduce((acc, m) => acc + m.content.length, 0) / 4);
+  if (outputTokens === 0) outputTokens = Math.ceil(totalContent.length / 4);
+
+  // Update tokens
+  threadTokens += inputTokens + outputTokens;
+  updateTokensDisplay();
+
+  // Update cost
+  const cost = (inputTokens * pricing.inputPrice / 1000000) + (outputTokens * pricing.outputPrice / 1000000);
+  sessionCost += cost;
+  updateCostDisplay();
+
+  return totalContent;
 }
 
 function showError(message) {
@@ -998,7 +1131,8 @@ function getFullDocumentText() {
 
 function buildMessages(selectedText, userPrompt) {
   const messages = [
-    { role: 'system', content: SYSTEM_PROMPT }
+    { role: 'system', content: SYSTEM_PROMPT },
+    ...conversationHistory  // include previous turns
   ];
 
   let content = '';
@@ -1013,7 +1147,7 @@ function buildMessages(selectedText, userPrompt) {
   }
 
   messages.push({ role: 'user', content: content });
-  return messages;
+  return { messages, userContent: content };
 }
 
 // ============================================================================
