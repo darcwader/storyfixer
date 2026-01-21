@@ -16,9 +16,12 @@ Return ONLY the refined text without explanations or comments.`;
 const GROK_API_URL = "https://api.x.ai/v1/chat/completions";
 
 const GROK_MODELS = [
+  { id: "grok-4-0709", name: "Grok 4" },
+  { id: "grok-4-1-fast-non-reasoning", name: "Grok 4.1 Fast" },
+  { id: "grok-code-fast-1", name: "Grok Code Fast" },
   { id: "grok-3", name: "Grok 3" },
-  { id: "grok-3-fast", name: "Grok 3 Fast" },
-  { id: "grok-2", name: "Grok 2" }
+  { id: "grok-3-mini", name: "Grok 3 Mini" },
+  { id: "grok-2-vision-1212", name: "Grok 2 Vision" }
 ];
 
 // ============================================================================
@@ -32,6 +35,7 @@ let currentModel = localStorage.getItem('storyfixer_last_model') || GROK_MODELS[
 let floatingToolbar = null;
 let dialogElement = null;
 let contextMode = 'selected'; // 'selected', 'above', 'full'
+let threadTokens = 0;
 
 // ============================================================================
 // MAIN INITIALIZATION
@@ -122,6 +126,19 @@ function injectStyles() {
 
     .sf-top-spacer {
       flex: 1;
+    }
+
+    .sf-top-stats {
+      font-size: 11px;
+      color: #666;
+      padding: 4px 8px;
+      background: #e8eaed;
+      border-radius: 4px;
+    }
+
+    .sf-top-stats #sf-token-count {
+      font-weight: 600;
+      color: #333;
     }
 
     /* Document Layout - Google Docs style */
@@ -215,12 +232,13 @@ function injectStyles() {
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0,0,0,0.3);
+      background: transparent;
       z-index: 1002;
       display: none;
       justify-content: center;
       align-items: flex-start;
-      padding-top: 15vh;
+      padding-top: 12vh;
+      pointer-events: none;
     }
 
     .sf-dialog-overlay.visible {
@@ -229,13 +247,15 @@ function injectStyles() {
 
     .sf-dialog {
       background: white;
-      border-radius: 8px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
-      padding: 20px;
-      width: 480px;
+      border-radius: 10px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.18), 0 2px 8px rgba(0,0,0,0.1);
+      padding: 10px;
+      width: 360px;
       max-width: 90%;
       font-family: inherit;
-      animation: sf-slide-up 0.2s ease-out;
+      animation: sf-pop-in 0.15s ease-out;
+      pointer-events: auto;
+      border: 1px solid rgba(0,0,0,0.08);
     }
 
     @keyframes sf-fade-in {
@@ -243,71 +263,69 @@ function injectStyles() {
       to { opacity: 1; transform: translateY(0); }
     }
 
-    @keyframes sf-slide-up {
-      from { opacity: 0; transform: translateY(20px); }
-      to { opacity: 1; transform: translateY(0); }
+    @keyframes sf-pop-in {
+      from { opacity: 0; transform: scale(0.95) translateY(-10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
     }
 
-    .sf-dialog h3 {
-      margin: 0 0 16px 0;
-      font-size: 16px;
-      font-weight: 500;
-    }
-
-    .sf-controls {
+    .sf-dialog-row {
       display: flex;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    .sf-context-options {
-      display: flex;
-      gap: 16px;
-      font-size: 13px;
-      color: #555;
-      margin-bottom: 12px;
-    }
-
-    .sf-context-options label {
-      display: flex;
+      gap: 6px;
       align-items: center;
-      gap: 5px;
+    }
+
+    .sf-context-select {
+      padding: 5px 8px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 11px;
+      background: #fafafa;
+      color: #555;
       cursor: pointer;
     }
 
-    .sf-select {
-      flex: 1;
-      padding: 8px;
-      border: 1px solid #ddd;
-      border-radius: 4px;
-      font-size: 13px;
+    .sf-context-select:focus {
+      outline: none;
+      border-color: #1a73e8;
     }
 
     .sf-input {
       width: 100%;
-      padding: 10px;
+      padding: 10px 12px;
       border: 1px solid #ddd;
-      border-radius: 4px;
-      font-size: 14px;
-      resize: vertical;
-      min-height: 80px;
+      border-radius: 6px;
+      font-size: 13px;
+      resize: none;
+      min-height: 70px;
       font-family: inherit;
-      margin-bottom: 12px;
+      margin-bottom: 8px;
+      transition: border-color 0.15s;
+      box-sizing: border-box;
+    }
+
+    .sf-input:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+
+    .sf-input::placeholder {
+      color: #999;
     }
 
     .sf-buttons {
       display: flex;
-      gap: 8px;
+      gap: 6px;
       justify-content: flex-end;
     }
 
     .sf-btn {
-      padding: 8px 16px;
+      padding: 7px 14px;
       border: none;
-      border-radius: 4px;
-      font-size: 13px;
+      border-radius: 6px;
+      font-size: 12px;
       cursor: pointer;
       font-weight: 500;
+      transition: background 0.15s;
     }
 
     .sf-btn-primary {
@@ -325,26 +343,26 @@ function injectStyles() {
     }
 
     .sf-btn-secondary {
-      background: #f1f3f4;
-      color: #333;
+      background: transparent;
+      color: #666;
     }
 
     .sf-btn-secondary:hover {
-      background: #e0e0e0;
+      background: #f0f0f0;
     }
 
     .sf-loading {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
+      gap: 6px;
+      font-size: 12px;
       color: #666;
-      margin-top: 8px;
+      margin-top: 6px;
     }
 
     .sf-spinner {
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
       border: 2px solid #e0e0e0;
       border-top-color: #1a73e8;
       border-radius: 50%;
@@ -357,8 +375,8 @@ function injectStyles() {
 
     .sf-error {
       color: #d93025;
-      font-size: 13px;
-      margin-top: 8px;
+      font-size: 12px;
+      margin-top: 6px;
       display: none;
     }
 
@@ -424,7 +442,13 @@ function createTopToolbar() {
     <select class="sf-top-select" id="sf-model-select" title="AI Model">
       ${GROK_MODELS.map(m => `<option value="${m.id}">${m.name}</option>`).join('')}
     </select>
-    <button class="sf-top-btn primary" id="sf-refine-top-btn" title="Refine selected text">Refine</button>
+
+    <div class="sf-top-divider"></div>
+
+    <span class="sf-top-stats" id="sf-thread-stats" title="Thread context usage">
+      <span id="sf-token-count">0</span> tokens
+    </span>
+    <button class="sf-top-btn" id="sf-reset-btn" title="Reset thread context">Reset</button>
 
     <div class="sf-top-divider"></div>
 
@@ -469,18 +493,8 @@ function attachTopToolbarListeners() {
     localStorage.setItem('storyfixer_last_model', currentModel);
   });
 
-  // Refine button (requires selection)
-  document.getElementById('sf-refine-top-btn')?.addEventListener('click', () => {
-    const selection = window.getSelection();
-    const text = selection.toString().trim();
-    if (!text) {
-      alert('Please select some text to refine');
-      return;
-    }
-    selectedText = text;
-    selectionRange = selection.getRangeAt(0).cloneRange();
-    showRefineDialog();
-  });
+  // Reset thread button
+  document.getElementById('sf-reset-btn')?.addEventListener('click', resetThread);
 
   // Save button
   document.getElementById('sf-save-btn')?.addEventListener('click', saveStory);
@@ -497,6 +511,19 @@ function setApiKey() {
     localStorage.setItem('storyfixer_api_key', key.trim());
     alert('API key saved! Reloading...');
     location.reload();
+  }
+}
+
+function resetThread() {
+  conversationHistory = [];
+  threadTokens = 0;
+  updateTokenDisplay();
+}
+
+function updateTokenDisplay() {
+  const el = document.getElementById('sf-token-count');
+  if (el) {
+    el.textContent = threadTokens.toLocaleString();
   }
 }
 
@@ -771,14 +798,14 @@ function setupRefineDialogContent() {
   if (!dialogElement) return;
 
   dialogElement.innerHTML = `
-    <h3>Refine Text</h3>
-    <div class="sf-context-options">
-      <label><input type="radio" name="sf-context" value="selected" checked> Selected only</label>
-      <label><input type="radio" name="sf-context" value="above"> + Context above</label>
-      <label><input type="radio" name="sf-context" value="full"> Full document</label>
-    </div>
-    <textarea class="sf-input" id="sf-prompt" placeholder="How should I refine this? (e.g., 'Make it more concise', 'Fix grammar')"></textarea>
-    <div class="sf-buttons">
+    <textarea class="sf-input" id="sf-prompt" placeholder="How to refine..."></textarea>
+    <div class="sf-dialog-row">
+      <select class="sf-context-select" id="sf-context-select">
+        <option value="selected">Selection</option>
+        <option value="above">Above</option>
+        <option value="full">Full</option>
+      </select>
+      <div style="flex:1"></div>
       <button class="sf-btn sf-btn-secondary" id="sf-dialog-cancel">Cancel</button>
       <button class="sf-btn sf-btn-primary" id="sf-dialog-submit">Refine</button>
     </div>
@@ -789,11 +816,12 @@ function setupRefineDialogContent() {
     <div class="sf-error" id="sf-error"></div>
   `;
 
+  // Set current context mode
+  dialogElement.querySelector('#sf-context-select').value = contextMode;
+
   // Context selection
-  dialogElement.querySelectorAll('input[name="sf-context"]').forEach(radio => {
-    radio.addEventListener('change', (e) => {
-      contextMode = e.target.value;
-    });
+  dialogElement.querySelector('#sf-context-select').addEventListener('change', (e) => {
+    contextMode = e.target.value;
   });
 
   dialogElement.querySelector('#sf-dialog-cancel').addEventListener('click', hideDialog);
@@ -904,6 +932,7 @@ async function streamGrokAPI(messages, onChunk) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
   let buffer = "";
+  let totalContent = "";
 
   while (true) {
     const { done, value } = await reader.read();
@@ -920,12 +949,27 @@ async function streamGrokAPI(messages, onChunk) {
         try {
           const json = JSON.parse(trimmed.substring(6));
           const content = json.choices[0]?.delta?.content || "";
-          if (content) onChunk(content);
+          if (content) {
+            totalContent += content;
+            onChunk(content);
+          }
+          // Track usage if provided
+          if (json.usage) {
+            threadTokens += (json.usage.prompt_tokens || 0) + (json.usage.completion_tokens || 0);
+            updateTokenDisplay();
+          }
         } catch (e) {
           console.error("Parse error:", e);
         }
       }
     }
+  }
+
+  // Estimate tokens if not provided (~4 chars per token)
+  if (totalContent.length > 0) {
+    const estimatedTokens = Math.ceil(totalContent.length / 4);
+    threadTokens += estimatedTokens;
+    updateTokenDisplay();
   }
 }
 
