@@ -11,7 +11,7 @@ const API_KEY = window.API_KEY || localStorage.getItem('storyfixer_api_key') || 
 
 const SYSTEM_PROMPT = `You are a helpful writing assistant that refines and improves text based on user instructions.
 Your goal is to enhance clarity, flow, and quality while maintaining the author's voice and intent.
-Return ONLY the refined text as HTML. Use <p> for paragraphs, <ul>/<li> for bullet lists, <ol>/<li> for numbered lists, <b> for bold, <i> for italic, <h1>/<h2>/<h3> for headings.`;
+Return ONLY the refined text as markdown. Use ## for headings, **bold**, *italic*, - for bullet lists, 1. for numbered lists.`;
 
 const API_URL = "https://openrouter.ai/api/v1/chat/completions";
 
@@ -995,20 +995,27 @@ async function handleRefineSubmit() {
     if (selectionRange) {
       selectionRange.deleteContents();
 
-      const assistantResponse = await streamAPI(messages, () => {});
+      // Create container for streaming content
+      const container = document.createElement('span');
+      container.className = 'sf-streaming';
+      selectionRange.insertNode(container);
+
+      let accumulated = '';
+      const assistantResponse = await streamAPI(messages, (chunk) => {
+        accumulated += chunk;
+        container.innerHTML = marked.parse(accumulated);
+      });
 
       // Store in conversation history
       conversationHistory.push({ role: 'user', content: userContent });
       conversationHistory.push({ role: 'assistant', content: assistantResponse });
 
-      // Insert parsed HTML
-      const temp = document.createElement('span');
-      temp.innerHTML = assistantResponse;
+      // Replace container with its children (remove wrapper span)
       const fragment = document.createDocumentFragment();
-      while (temp.firstChild) {
-        fragment.appendChild(temp.firstChild);
+      while (container.firstChild) {
+        fragment.appendChild(container.firstChild);
       }
-      selectionRange.insertNode(fragment);
+      container.parentNode.replaceChild(fragment, container);
 
       selectedText = "";
       hideFloatingToolbar();
@@ -1175,6 +1182,7 @@ function saveStory() {
 <body>
   <div class="story" contenteditable="true">${storyContent}</div>
   <script src="config.js"><\/script>
+  <script src="marked.min.js"><\/script>
   <script src="storyfixer.js"><\/script>
 </body>
 </html>`;
