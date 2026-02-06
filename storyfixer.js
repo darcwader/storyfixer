@@ -7,54 +7,114 @@
 // CONFIGURATION
 // ============================================================================
 
-const API_KEY = window.API_KEY || localStorage.getItem('storyfixer_api_key') || "";
-
 const SYSTEM_PROMPT = `You are a helpful writing assistant that refines and improves text based on user instructions.
 Your goal is to enhance clarity, flow, and quality while maintaining the author's voice and intent.
 Return ONLY the refined text as markdown. Use ## for headings, **bold**, *italic*, - for bullet lists, 1. for numbered lists.`;
 
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
-
 // Prices per million tokens, context in thousands
+// Each provider has its own API endpoint, key storage, and format
 const PROVIDERS = {
   anthropic: {
     name: "Anthropic",
+    apiUrl: "https://api.anthropic.com/v1/messages",
+    keyName: "storyfixer_key_anthropic",
+    signupUrl: "console.anthropic.com",
+    apiFormat: "anthropic",
     models: [
-      { id: "anthropic/claude-opus-4.5", name: "Opus 4.5", inputPrice: 5, outputPrice: 25, context: 200 },
-      { id: "anthropic/claude-sonnet-4.5", name: "Sonnet 4.5", inputPrice: 3, outputPrice: 15, context: 200 }
+      { id: "claude-opus-4-5-20250514", name: "Opus 4.5", inputPrice: 5, outputPrice: 25, context: 200 },
+      { id: "claude-sonnet-4-5-20250514", name: "Sonnet 4.5", inputPrice: 3, outputPrice: 15, context: 200 }
     ]
   },
   google: {
     name: "Google",
+    apiUrl: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    keyName: "storyfixer_key_google",
+    signupUrl: "aistudio.google.com",
+    apiFormat: "openai",
     models: [
-      { id: "google/gemini-3-flash-preview", name: "Gemini 3 Flash", inputPrice: 0.5, outputPrice: 3, context: 1000 }
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", inputPrice: 0.15, outputPrice: 0.6, context: 1000 }
     ]
   },
   openai: {
     name: "OpenAI",
+    apiUrl: "https://api.openai.com/v1/chat/completions",
+    keyName: "storyfixer_key_openai",
+    signupUrl: "platform.openai.com",
+    apiFormat: "openai",
     models: [
-      { id: "openai/gpt-4o", name: "GPT-4o", inputPrice: 2.5, outputPrice: 10, context: 128 }
+      { id: "gpt-5.2-chat", name: "GPT-5.2", inputPrice: 2.5, outputPrice: 10, context: 128 }
     ]
   },
   xai: {
     name: "xAI",
+    apiUrl: "https://api.x.ai/v1/chat/completions",
+    keyName: "storyfixer_key_xai",
+    signupUrl: "console.x.ai",
+    apiFormat: "openai",
     models: [
-      { id: "x-ai/grok-4.1-fast", name: "Grok 4.1 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 131 }
+      { id: "grok-4-1-fast-non-reasoning", name: "Grok 4.1 Fast", inputPrice: 4, outputPrice: 480, context: 2000 },
+      { id: "grok-4-1-fast-reasoning", name: "Grok 4.1 Fast Reasoning", inputPrice: 4, outputPrice: 480, context: 2000 },
+      { id: "grok-4-fast-non-reasoning", name: "Grok 4 Fast", inputPrice: 4, outputPrice: 480, context: 2000 },
+      { id: "grok-4-fast-reasoning", name: "Grok 4 Fast Reasoning", inputPrice: 4, outputPrice: 480, context: 2000 },
+      { id: "grok-code-fast-1", name: "Grok Code Fast", inputPrice: 2, outputPrice: 480, context: 256 },
+      { id: "grok-4-0709", name: "Grok 4", inputPrice: 2, outputPrice: 480, context: 256 }
     ]
   },
   deepseek: {
     name: "DeepSeek",
+    apiUrl: "https://api.deepseek.com/chat/completions",
+    keyName: "storyfixer_key_deepseek",
+    signupUrl: "platform.deepseek.com",
+    apiFormat: "openai",
     models: [
-      { id: "deepseek/deepseek-v3.2", name: "V3.2", inputPrice: 0.25, outputPrice: 0.38, context: 128 }
+      { id: "deepseek-chat", name: "V3", inputPrice: 0.25, outputPrice: 0.38, context: 128 }
     ]
   },
   moonshot: {
     name: "Moonshot",
+    apiUrl: "https://api.moonshot.cn/v1/chat/completions",
+    keyName: "storyfixer_key_moonshot",
+    signupUrl: "platform.moonshot.cn",
+    apiFormat: "openai",
     models: [
-      { id: "moonshotai/kimi-k2", name: "Kimi K2", inputPrice: 0.5, outputPrice: 2.4, context: 128 }
+      { id: "kimi-k2", name: "Kimi K2", inputPrice: 0.5, outputPrice: 2.4, context: 128 }
+    ]
+  },
+  openrouter: {
+    name: "OpenRouter",
+    apiUrl: "https://openrouter.ai/api/v1/chat/completions",
+    keyName: "storyfixer_key_openrouter",
+    signupUrl: "openrouter.ai",
+    apiFormat: "openai",
+    models: [
+      { id: "anthropic/claude-sonnet-4.5", name: "Claude Sonnet 4.5", inputPrice: 3, outputPrice: 15, context: 200 },
+      { id: "google/gemini-3-flash-preview", name: "Gemini 3 Flash", inputPrice: 0.5, outputPrice: 3, context: 1000 },
+      { id: "x-ai/grok-4.1-fast", name: "Grok 4.1 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 131 },
+      { id: "deepseek/deepseek-v3.2", name: "DeepSeek V3.2", inputPrice: 0.25, outputPrice: 0.38, context: 128 }
     ]
   }
 };
+
+// Migrate old single API key to per-provider format
+(function migrateKeys() {
+  const oldKey = window.API_KEY || localStorage.getItem('storyfixer_api_key');
+  if (oldKey && !localStorage.getItem('storyfixer_key_openrouter')) {
+    localStorage.setItem('storyfixer_key_openrouter', oldKey);
+  }
+  if (window.STORYFIXER_KEYS) {
+    for (const [provider, key] of Object.entries(window.STORYFIXER_KEYS)) {
+      if (key && PROVIDERS[provider] && !localStorage.getItem(PROVIDERS[provider].keyName)) {
+        localStorage.setItem(PROVIDERS[provider].keyName, key);
+      }
+    }
+  }
+})();
+
+function getProviderApiKey() {
+  const provider = PROVIDERS[currentProvider];
+  if (!provider) return '';
+  return localStorage.getItem(provider.keyName) || '';
+}
 
 // ============================================================================
 // STATE
@@ -472,7 +532,7 @@ function createTopToolbar() {
   const toolbar = document.createElement('div');
   toolbar.id = 'sf-top-toolbar';
 
-  const hasApiKey = !!API_KEY;
+  const hasApiKey = !!getProviderApiKey();
 
   toolbar.innerHTML = `
     <button class="sf-top-btn" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
@@ -549,6 +609,7 @@ function attachTopToolbarListeners() {
     currentProvider = e.target.value;
     localStorage.setItem('storyfixer_provider', currentProvider);
     updateModelDropdown();
+    updateKeyButtonState();
   });
 
   // Model selection
@@ -632,14 +693,94 @@ function getCurrentModelPricing() {
 }
 
 function setApiKey() {
-  const currentKey = API_KEY ? `${API_KEY.substring(0, 10)}...` : 'Not set';
-  const key = prompt(`Current: ${currentKey}\n\nEnter OpenRouter API key:\n(Get one at openrouter.ai)`);
+  const overlay = document.createElement('div');
+  overlay.className = 'sf-dialog-overlay visible';
+  overlay.style.pointerEvents = 'auto';
+  overlay.style.background = 'rgba(0,0,0,0.3)';
 
-  if (key && key.trim()) {
-    localStorage.setItem('storyfixer_api_key', key.trim());
-    alert('API key saved! Reloading...');
-    location.reload();
+  const dialog = document.createElement('div');
+  dialog.className = 'sf-dialog';
+  dialog.style.width = '440px';
+
+  let fieldsHtml = '';
+  for (const [key, provider] of Object.entries(PROVIDERS)) {
+    const savedKey = localStorage.getItem(provider.keyName) || '';
+    const masked = savedKey ? `${savedKey.substring(0, 8)}...${savedKey.slice(-4)}` : '';
+    const isActive = key === currentProvider;
+    fieldsHtml += `
+      <div style="margin-bottom: 8px; padding: 6px 8px; border-radius: 6px; ${isActive ? 'background:#e8f0fe;' : ''}" id="sf-row-${key}">
+        <label style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:600; color:#333; margin-bottom:3px;">
+          <span>${provider.name} ${isActive ? '(active)' : ''} <span class="sf-has-key-badge" style="color:#34a853;font-weight:normal;${savedKey ? '' : 'display:none;'}">has key</span></span>
+          <a href="https://${provider.signupUrl}" target="_blank" style="font-weight:normal; color:#1a73e8; text-decoration:none; font-size:11px;">${provider.signupUrl}</a>
+        </label>
+        <div style="display:flex; gap:4px; align-items:center;">
+          <input type="password" class="sf-input" id="sf-key-${key}"
+            placeholder="${masked || 'Enter API key'}"
+            style="min-height:auto; margin-bottom:0; padding:7px 10px; font-size:12px; flex:1;">
+          <button class="sf-key-delete" data-provider="${key}" title="Remove key"
+            style="display:${savedKey ? 'flex' : 'none'}; align-items:center; justify-content:center; width:28px; height:28px; border:1px solid #ddd; border-radius:4px; background:#fff; color:#d93025; cursor:pointer; font-size:14px; flex-shrink:0;">&times;</button>
+        </div>
+      </div>
+    `;
   }
+
+  dialog.innerHTML = `
+    <div style="font-size:14px; font-weight:600; margin-bottom:12px; color:#333;">API Keys</div>
+    <div style="font-size:11px; color:#666; margin-bottom:10px;">Enter keys only for providers you want to use. Leave blank to keep existing key.</div>
+    ${fieldsHtml}
+    <div class="sf-buttons" style="margin-top: 12px;">
+      <button class="sf-btn sf-btn-secondary" id="sf-keys-cancel">Cancel</button>
+      <button class="sf-btn sf-btn-primary" id="sf-keys-save">Save</button>
+    </div>
+  `;
+
+  overlay.appendChild(dialog);
+  document.body.appendChild(overlay);
+
+  dialog.querySelector('#sf-keys-cancel').addEventListener('click', () => {
+    document.body.removeChild(overlay);
+  });
+
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target === overlay) document.body.removeChild(overlay);
+  });
+
+  dialog.querySelector('#sf-keys-save').addEventListener('click', () => {
+    for (const [key, provider] of Object.entries(PROVIDERS)) {
+      const input = dialog.querySelector(`#sf-key-${key}`);
+      const value = input.value.trim();
+      if (value) {
+        localStorage.setItem(provider.keyName, value);
+      }
+    }
+    document.body.removeChild(overlay);
+    updateKeyButtonState();
+  });
+
+  dialog.querySelectorAll('.sf-key-delete').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const providerKey = btn.dataset.provider;
+      const provider = PROVIDERS[providerKey];
+      localStorage.removeItem(provider.keyName);
+      const row = dialog.querySelector(`#sf-row-${providerKey}`);
+      row.querySelector('.sf-has-key-badge').style.display = 'none';
+      row.querySelector(`#sf-key-${providerKey}`).placeholder = 'Enter API key';
+      btn.style.display = 'none';
+      updateKeyButtonState();
+    });
+  });
+
+  // Focus the current provider's field
+  const currentField = dialog.querySelector(`#sf-key-${currentProvider}`);
+  if (currentField) currentField.focus();
+}
+
+function updateKeyButtonState() {
+  const btn = document.getElementById('sf-key-btn');
+  if (!btn) return;
+  const hasKey = !!getProviderApiKey();
+  btn.textContent = hasKey ? 'Keys' : 'Set Key';
+  btn.style.color = hasKey ? '' : '#d93025';
 }
 
 // ============================================================================
@@ -1034,15 +1175,26 @@ async function handleRefineSubmit() {
 }
 
 async function streamAPI(messages, onChunk) {
-  if (!API_KEY) {
-    throw new Error('API key not set. Click "Set Key" in toolbar.');
+  const apiKey = getProviderApiKey();
+  if (!apiKey) {
+    const providerName = PROVIDERS[currentProvider]?.name || currentProvider;
+    throw new Error(`API key not set for ${providerName}. Click "Keys" in toolbar.`);
   }
 
-  const response = await fetch(API_URL, {
+  const provider = PROVIDERS[currentProvider];
+  if (provider.apiFormat === 'anthropic') {
+    return streamAnthropic(messages, onChunk, apiKey, provider.apiUrl);
+  } else {
+    return streamOpenAI(messages, onChunk, apiKey, provider.apiUrl);
+  }
+}
+
+async function streamOpenAI(messages, onChunk, apiKey, apiUrl) {
+  const response = await fetch(apiUrl, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${API_KEY}`
+      'Authorization': `Bearer ${apiKey}`
     },
     body: JSON.stringify({
       model: currentModel,
@@ -1083,7 +1235,6 @@ async function streamAPI(messages, onChunk) {
             totalContent += content;
             onChunk(content);
           }
-          // Track usage if provided
           if (json.usage) {
             inputTokens = json.usage.prompt_tokens || 0;
             outputTokens = json.usage.completion_tokens || 0;
@@ -1095,22 +1246,88 @@ async function streamAPI(messages, onChunk) {
     }
   }
 
-  // Calculate cost
+  updateUsageStats(messages, totalContent, inputTokens, outputTokens);
+  return totalContent;
+}
+
+async function streamAnthropic(messages, onChunk, apiKey, apiUrl) {
+  // Anthropic Messages API: system is a separate field, not in messages array
+  const systemMsg = messages.find(m => m.role === 'system');
+  const chatMessages = messages.filter(m => m.role !== 'system');
+
+  const response = await fetch(apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: currentModel,
+      max_tokens: 4096,
+      system: systemMsg?.content || '',
+      messages: chatMessages,
+      stream: true
+    })
+  });
+
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error?.message || 'API request failed');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let totalContent = "";
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('event:')) continue;
+      if (trimmed.startsWith("data: ")) {
+        try {
+          const json = JSON.parse(trimmed.substring(6));
+          if (json.type === 'content_block_delta' && json.delta?.text) {
+            totalContent += json.delta.text;
+            onChunk(json.delta.text);
+          } else if (json.type === 'message_start' && json.message?.usage) {
+            inputTokens = json.message.usage.input_tokens || 0;
+          } else if (json.type === 'message_delta' && json.usage) {
+            outputTokens = json.usage.output_tokens || 0;
+          }
+        } catch (e) {
+          console.error("Parse error:", e);
+        }
+      }
+    }
+  }
+
+  updateUsageStats(messages, totalContent, inputTokens, outputTokens);
+  return totalContent;
+}
+
+function updateUsageStats(messages, totalContent, inputTokens, outputTokens) {
   const pricing = getCurrentModelPricing();
-  // Estimate tokens if not provided (~4 chars per token)
   if (inputTokens === 0) inputTokens = Math.ceil(messages.reduce((acc, m) => acc + m.content.length, 0) / 4);
   if (outputTokens === 0) outputTokens = Math.ceil(totalContent.length / 4);
 
-  // Update tokens
   threadTokens += inputTokens + outputTokens;
   updateTokensDisplay();
 
-  // Update cost
   const cost = (inputTokens * pricing.inputPrice / 1000000) + (outputTokens * pricing.outputPrice / 1000000);
   sessionCost += cost;
   updateCostDisplay();
-
-  return totalContent;
 }
 
 function showError(message) {
