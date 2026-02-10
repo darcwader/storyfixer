@@ -52,12 +52,12 @@ const PROVIDERS = {
     signupUrl: "console.x.ai",
     apiFormat: "openai",
     models: [
-      { id: "grok-4-1-fast-non-reasoning", name: "Grok 4.1 Fast", inputPrice: 4, outputPrice: 480, context: 2000 },
-      { id: "grok-4-1-fast-reasoning", name: "Grok 4.1 Fast Reasoning", inputPrice: 4, outputPrice: 480, context: 2000 },
-      { id: "grok-4-fast-non-reasoning", name: "Grok 4 Fast", inputPrice: 4, outputPrice: 480, context: 2000 },
-      { id: "grok-4-fast-reasoning", name: "Grok 4 Fast Reasoning", inputPrice: 4, outputPrice: 480, context: 2000 },
-      { id: "grok-code-fast-1", name: "Grok Code Fast", inputPrice: 2, outputPrice: 480, context: 256 },
-      { id: "grok-4-0709", name: "Grok 4", inputPrice: 2, outputPrice: 480, context: 256 }
+      { id: "grok-4-1-fast-non-reasoning", name: "Grok 4.1 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 2000 },
+      { id: "grok-4-1-fast-reasoning", name: "Grok 4.1 Fast Reasoning", inputPrice: 0.2, outputPrice: 0.5, context: 2000 },
+      { id: "grok-4-fast-non-reasoning", name: "Grok 4 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 2000 },
+      { id: "grok-4-fast-reasoning", name: "Grok 4 Fast Reasoning", inputPrice: 0.2, outputPrice: 0.5, context: 2000 },
+      { id: "grok-code-fast-1", name: "Grok Code Fast", inputPrice: 0.2, outputPrice: 1.5, context: 2000 },
+      { id: "grok-4-0709", name: "Grok 4", inputPrice: 3, outputPrice: 15, context: 2000 }
     ]
   },
   deepseek: {
