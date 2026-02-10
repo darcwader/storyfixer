@@ -1,6 +1,9 @@
 # API Key Configuration
 config.js
 
+# Archive
+Archive/
+
 # macOS
 .DS_Store
 
