@@ -87,10 +87,28 @@ const PROVIDERS = {
     signupUrl: "openrouter.ai",
     apiFormat: "openai",
     models: [
+      // Paid models
       { id: "anthropic/claude-sonnet-4.5", name: "Claude Sonnet 4.5", inputPrice: 3, outputPrice: 15, context: 200 },
       { id: "google/gemini-3-flash-preview", name: "Gemini 3 Flash", inputPrice: 0.5, outputPrice: 3, context: 1000 },
       { id: "x-ai/grok-4.1-fast", name: "Grok 4.1 Fast", inputPrice: 0.2, outputPrice: 0.5, context: 131 },
-      { id: "deepseek/deepseek-v3.2", name: "DeepSeek V3.2", inputPrice: 0.25, outputPrice: 0.38, context: 128 }
+      { id: "deepseek/deepseek-v3.2", name: "DeepSeek V3.2", inputPrice: 0.25, outputPrice: 0.38, context: 128 },
+      // Free models (marked with 🆓)
+      { id: "meta-llama/llama-3.3-70b-instruct:free", name: "🆓 Llama 3.3 70B", inputPrice: 0, outputPrice: 0, context: 128 },
+      { id: "mistralai/mistral-small-3.1-24b-instruct:free", name: "🆓 Mistral Small 3.1", inputPrice: 0, outputPrice: 0, context: 128 },
+      { id: "qwen/qwen3-coder:free", name: "🆓 Qwen3 Coder", inputPrice: 0, outputPrice: 0, context: 262 },
+      { id: "deepseek/deepseek-r1-0528:free", name: "🆓 DeepSeek R1", inputPrice: 0, outputPrice: 0, context: 164 },
+      { id: "nousresearch/hermes-3-llama-3.1-405b:free", name: "🆓 Hermes 3 405B", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "openai/gpt-oss-120b:free", name: "🆓 GPT-OSS 120B", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "google/gemma-3-27b-it:free", name: "🆓 Gemma 3 27B", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "google/gemma-3-12b-it:free", name: "🆓 Gemma 3 12B", inputPrice: 0, outputPrice: 0, context: 33 },
+      { id: "nvidia/nemotron-3-nano-30b-a3b:free", name: "🆓 Nemotron 3 Nano", inputPrice: 0, outputPrice: 0, context: 256 },
+      { id: "stepfun/step-3.5-flash:free", name: "🆓 Step 3.5 Flash", inputPrice: 0, outputPrice: 0, context: 256 },
+      { id: "z-ai/glm-4.5-air:free", name: "🆓 GLM 4.5 Air", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "arcee-ai/trinity-large-preview:free", name: "🆓 Trinity Large", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "upstage/solar-pro-3:free", name: "🆓 Solar Pro 3", inputPrice: 0, outputPrice: 0, context: 128 },
+      { id: "qwen/qwen3-next-80b-a3b-instruct:free", name: "🆓 Qwen3 Next 80B", inputPrice: 0, outputPrice: 0, context: 262 },
+      { id: "meta-llama/llama-3.2-3b-instruct:free", name: "🆓 Llama 3.2 3B", inputPrice: 0, outputPrice: 0, context: 131 },
+      { id: "tngtech/tng-r1t-chimera:free", name: "🆓 TNG R1T Chimera", inputPrice: 0, outputPrice: 0, context: 164 }
     ]
   }
 };
@@ -130,6 +148,15 @@ let dialogElement = null;
 let contextMode = 'selected'; // 'selected', 'above', 'full'
 let threadTokens = 0;
 let sessionCost = 0;
+
+// Code view state
+let codeViewActive = false;
+
+// Brainstorm panel state
+let brainstormOpen = false;
+let brainstormMessages = [];
+let brainstormContextMode = 'selected';
+let brainstormPanel = null;
 
 // ============================================================================
 // MAIN INITIALIZATION
@@ -494,6 +521,231 @@ function injectStyles() {
       max-width: 100%;
       height: auto;
     }
+
+    /* Code view textarea */
+    #sf-code-editor {
+      display: none;
+      width: 100%;
+      min-height: 1056px;
+      padding: 24px;
+      border: none;
+      outline: none;
+      font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
+      font-size: 12px;
+      line-height: 1.6;
+      background: #1e1e1e;
+      color: #d4d4d4;
+      resize: none;
+      tab-size: 2;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    /* Brainstorm Panel */
+    #sf-brainstorm-panel {
+      position: fixed;
+      top: 40px;
+      right: 0;
+      width: 400px;
+      bottom: 0;
+      background: #fff;
+      border-left: 1px solid #dadce0;
+      box-shadow: -2px 0 8px rgba(0,0,0,0.08);
+      display: none;
+      flex-direction: column;
+      z-index: 999;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    #sf-brainstorm-panel.visible {
+      display: flex;
+    }
+
+    #sf-brainstorm-panel.visible ~ #sf-document-container {
+      right: 400px;
+    }
+
+    .sf-brainstorm-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid #dadce0;
+      background: #f8f9fa;
+    }
+
+    .sf-brainstorm-header h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #333;
+    }
+
+    .sf-brainstorm-close {
+      background: none;
+      border: none;
+      font-size: 20px;
+      color: #666;
+      cursor: pointer;
+      padding: 0;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+    }
+
+    .sf-brainstorm-close:hover {
+      background: #e0e0e0;
+    }
+
+    .sf-brainstorm-context {
+      padding: 10px 16px;
+      border-bottom: 1px solid #e0e0e0;
+      background: #fafafa;
+    }
+
+    .sf-brainstorm-context select {
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      font-size: 12px;
+      background: white;
+      cursor: pointer;
+    }
+
+    .sf-brainstorm-context select:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+
+    .sf-brainstorm-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .sf-brainstorm-message {
+      max-width: 90%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+      word-wrap: break-word;
+    }
+
+    .sf-brainstorm-message.user {
+      align-self: flex-end;
+      background: #1a73e8;
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .sf-brainstorm-message.assistant {
+      align-self: flex-start;
+      background: #f1f3f4;
+      color: #333;
+      border-bottom-left-radius: 4px;
+    }
+
+    .sf-brainstorm-message.assistant pre {
+      background: #e8eaed;
+      padding: 8px;
+      border-radius: 4px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+
+    .sf-brainstorm-message.assistant code {
+      background: #e8eaed;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Monaco', 'Menlo', monospace;
+      font-size: 12px;
+    }
+
+    .sf-brainstorm-input-area {
+      padding: 12px 16px;
+      border-top: 1px solid #dadce0;
+      background: #f8f9fa;
+    }
+
+    .sf-brainstorm-input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .sf-brainstorm-input {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid #ddd;
+      border-radius: 20px;
+      font-size: 13px;
+      font-family: inherit;
+      resize: none;
+      max-height: 120px;
+      outline: none;
+    }
+
+    .sf-brainstorm-input:focus {
+      border-color: #1a73e8;
+    }
+
+    .sf-brainstorm-send {
+      background: #1a73e8;
+      color: white;
+      border: none;
+      border-radius: 50%;
+      width: 40px;
+      height: 40px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .sf-brainstorm-send:hover:not(:disabled) {
+      background: #1557b0;
+    }
+
+    .sf-brainstorm-send:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+
+    .sf-brainstorm-send svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .sf-brainstorm-loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      gap: 8px;
+    }
+
+    .sf-brainstorm-loading .sf-spinner {
+      width: 16px;
+      height: 16px;
+    }
+
+    .sf-brainstorm-loading span {
+      font-size: 12px;
+      color: #666;
+    }
+
+    /* Adjust document layout when panel is open */
+    #sf-document-container {
+      transition: right 0.3s ease;
+    }
   `;
 
   const styleSheet = document.createElement('style');
@@ -545,6 +797,10 @@ function createTopToolbar() {
     <button class="sf-top-btn" data-block="P">P</button>
     <div class="sf-top-divider"></div>
     <button class="sf-top-btn" data-action="image" title="Insert Image">IMG</button>
+    <div class="sf-top-divider"></div>
+    <button class="sf-top-btn" id="sf-brainstorm-btn" title="Brainstorm">💡 Brainstorm</button>
+    <div class="sf-top-divider"></div>
+    <button class="sf-top-btn" id="sf-code-btn" title="Toggle HTML code view">&lt;/&gt; Code</button>
 
     <div class="sf-top-spacer"></div>
 
@@ -563,7 +819,7 @@ function createTopToolbar() {
       <span id="sf-token-value">0 tok (0%)</span>
     </span>
     <span class="sf-top-stats" id="sf-cost-display" title="Click to reset cost" style="cursor:pointer;">
-      $<span id="sf-cost-value">0.00</span>
+      <span id="sf-cost-prefix">$</span><span id="sf-cost-value">0.00</span>
     </span>
 
     <div class="sf-top-divider"></div>
@@ -603,6 +859,12 @@ function attachTopToolbarListeners() {
 
   // Image button
   document.querySelector('[data-action="image"]')?.addEventListener('click', showImageDialog);
+
+  // Brainstorm button
+  document.getElementById('sf-brainstorm-btn')?.addEventListener('click', toggleBrainstormPanel);
+
+  // Code view button
+  document.getElementById('sf-code-btn')?.addEventListener('click', toggleCodeView);
 
   // Provider selection
   document.getElementById('sf-provider-select')?.addEventListener('change', (e) => {
@@ -670,8 +932,19 @@ function updateTokensDisplay() {
 
 function updateCostDisplay() {
   const el = document.getElementById('sf-cost-value');
+  const prefixEl = document.getElementById('sf-cost-prefix');
   if (el) {
-    el.textContent = sessionCost.toFixed(4);
+    const modelInfo = getCurrentModelPricing();
+    const isFree = modelInfo.inputPrice === 0 && modelInfo.outputPrice === 0;
+    if (isFree) {
+      el.textContent = 'FREE';
+      el.style.color = '#34a853';
+      if (prefixEl) prefixEl.style.display = 'none';
+    } else {
+      el.textContent = sessionCost.toFixed(4);
+      el.style.color = '';
+      if (prefixEl) prefixEl.style.display = '';
+    }
   }
 }
 
@@ -781,6 +1054,419 @@ function updateKeyButtonState() {
   const hasKey = !!getProviderApiKey();
   btn.textContent = hasKey ? 'Keys' : 'Set Key';
   btn.style.color = hasKey ? '' : '#d93025';
+}
+
+// ============================================================================
+// BRAINSTORM PANEL
+// ============================================================================
+
+function toggleBrainstormPanel() {
+  if (brainstormOpen) {
+    closeBrainstormPanel();
+  } else {
+    openBrainstormPanel();
+  }
+}
+
+function openBrainstormPanel() {
+  if (!brainstormPanel) {
+    createBrainstormPanel();
+  }
+  brainstormOpen = true;
+  brainstormPanel.classList.add('visible');
+  updateBrainstormContext();
+  scrollBrainstormToBottom();
+}
+
+function closeBrainstormPanel() {
+  brainstormOpen = false;
+  brainstormMessages = []; // Clear conversation when closing
+  if (brainstormPanel) {
+    brainstormPanel.classList.remove('visible');
+    // Clear the DOM messages, leaving only the welcome message
+    const container = document.getElementById('sf-brainstorm-messages');
+    if (container) {
+      container.innerHTML = `<div class="sf-brainstorm-message assistant" style="background:#e8f0fe; color:#1a73e8;">
+        Hi! I can help you brainstorm about your document. Select text or choose a context mode, then ask me anything.
+      </div>`;
+    }
+  }
+}
+
+function createBrainstormPanel() {
+  brainstormPanel = document.createElement('div');
+  brainstormPanel.id = 'sf-brainstorm-panel';
+  
+  brainstormPanel.innerHTML = `
+    <div class="sf-brainstorm-header">
+      <h3>Brainstorm</h3>
+      <button class="sf-brainstorm-close" title="Close panel (clears conversation)">&times;</button>
+    </div>
+    <div class="sf-brainstorm-context">
+      <select id="sf-brainstorm-context-select">
+        <option value="selected">Selection</option>
+        <option value="above">Above</option>
+        <option value="full">Full</option>
+      </select>
+    </div>
+    <div class="sf-brainstorm-messages" id="sf-brainstorm-messages">
+      <div class="sf-brainstorm-message assistant" style="background:#e8f0fe; color:#1a73e8;">
+        Hi! I can help you brainstorm about your document. Select text or choose a context mode, then ask me anything.
+      </div>
+    </div>
+    <div class="sf-brainstorm-input-area">
+      <div class="sf-brainstorm-input-row">
+        <textarea class="sf-brainstorm-input" id="sf-brainstorm-input" placeholder="Ask me anything..." rows="1"></textarea>
+        <button class="sf-brainstorm-send" id="sf-brainstorm-send" title="Send">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  `;
+  
+  document.body.appendChild(brainstormPanel);
+  
+  // Attach event listeners
+  brainstormPanel.querySelector('.sf-brainstorm-close').addEventListener('click', closeBrainstormPanel);
+  
+  const contextSelect = brainstormPanel.querySelector('#sf-brainstorm-context-select');
+  contextSelect.value = brainstormContextMode;
+  contextSelect.addEventListener('change', (e) => {
+    brainstormContextMode = e.target.value;
+    updateBrainstormContext();
+  });
+  
+  const input = brainstormPanel.querySelector('#sf-brainstorm-input');
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendBrainstormMessage();
+    }
+  });
+  input.addEventListener('input', autoResizeBrainstormInput);
+  
+  brainstormPanel.querySelector('#sf-brainstorm-send').addEventListener('click', sendBrainstormMessage);
+}
+
+function autoResizeBrainstormInput(e) {
+  const textarea = e.target;
+  textarea.style.height = 'auto';
+  textarea.style.height = Math.min(120, textarea.scrollHeight) + 'px';
+}
+
+function updateBrainstormContext() {
+  // This function can be used to show context info if needed
+  // Currently just ensures we have fresh context when mode changes
+}
+
+function getBrainstormContextText() {
+  const selection = window.getSelection();
+  const selected = selection.toString().trim();
+  
+  if (brainstormContextMode === 'full') {
+    return getFullDocumentText();
+  } else if (brainstormContextMode === 'above') {
+    return getTextAboveSelection();
+  } else {
+    return selected || getFullDocumentText();
+  }
+}
+
+async function sendBrainstormMessage() {
+  const input = document.getElementById('sf-brainstorm-input');
+  const sendBtn = document.getElementById('sf-brainstorm-send');
+  const message = input.value.trim();
+  
+  if (!message) return;
+  
+  // Check API key
+  const apiKey = getProviderApiKey();
+  if (!apiKey) {
+    addBrainstormMessage('assistant', 'Please set an API key first. Click "Keys" in the toolbar.', true);
+    return;
+  }
+  
+  // Add user message
+  addBrainstormMessage('user', message);
+  input.value = '';
+  input.style.height = 'auto';
+  
+  // Disable input while loading
+  input.disabled = true;
+  sendBtn.disabled = true;
+  
+  // Show loading
+  showBrainstormLoading();
+  
+  try {
+    const contextText = getBrainstormContextText();
+    const contextPrefix = contextText ? `Context:\n${contextText}\n\n` : '';
+    const userContent = `${contextPrefix}User: ${message}`;
+    
+    // Build messages with history
+    const messages = [
+      { 
+        role: 'system', 
+        content: `You are a helpful brainstorming assistant. Help the user think through ideas, provide suggestions, answer questions, and offer creative input about their writing. Be conversational and helpful. Context from their document is provided when available.` 
+      },
+      ...brainstormMessages.filter(m => m.role !== 'system').map(m => ({
+        role: m.role,
+        content: m.content
+      })),
+      { role: 'user', content: userContent }
+    ];
+    
+    // Remove loading
+    hideBrainstormLoading();
+    
+    // Stream response
+    let accumulated = '';
+    const assistantResponse = await streamBrainstormAPI(messages, (chunk) => {
+      accumulated += chunk;
+      updateLastBrainstormMessage(accumulated);
+    });
+    
+    // Store in history
+    brainstormMessages.push({ role: 'user', content: userContent });
+    brainstormMessages.push({ role: 'assistant', content: assistantResponse });
+    
+  } catch (error) {
+    hideBrainstormLoading();
+    addBrainstormMessage('assistant', `Error: ${error.message}`, true);
+  } finally {
+    input.disabled = false;
+    sendBtn.disabled = false;
+    input.focus();
+  }
+}
+
+async function streamBrainstormAPI(messages, onChunk) {
+  const apiKey = getProviderApiKey();
+  const provider = PROVIDERS[currentProvider];
+  
+  if (provider.apiFormat === 'anthropic') {
+    return streamBrainstormAnthropic(messages, onChunk, apiKey, provider.apiUrl);
+  } else {
+    return streamBrainstormOpenAI(messages, onChunk, apiKey, provider.apiUrl);
+  }
+}
+
+async function streamBrainstormOpenAI(messages, onChunk, apiKey, apiUrl) {
+  const response = await fetch(apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: currentModel,
+      messages: messages,
+      temperature: 0.8,
+      stream: true
+    })
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error?.message || 'API request failed');
+  }
+  
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let totalContent = "";
+  
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed === "data: [DONE]") continue;
+      if (trimmed.startsWith("data: ")) {
+        try {
+          const json = JSON.parse(trimmed.substring(6));
+          const content = json.choices[0]?.delta?.content || "";
+          if (content) {
+            totalContent += content;
+            onChunk(content);
+          }
+        } catch (e) {
+          console.error("Parse error:", e);
+        }
+      }
+    }
+  }
+  
+  return totalContent;
+}
+
+async function streamBrainstormAnthropic(messages, onChunk, apiKey, apiUrl) {
+  const systemMsg = messages.find(m => m.role === 'system');
+  const chatMessages = messages.filter(m => m.role !== 'system');
+  
+  const response = await fetch(apiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: currentModel,
+      max_tokens: 4096,
+      system: systemMsg?.content || '',
+      messages: chatMessages,
+      stream: true
+    })
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(error.error?.message || 'API request failed');
+  }
+  
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let totalContent = "";
+  
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('event:')) continue;
+      if (trimmed.startsWith("data: ")) {
+        try {
+          const json = JSON.parse(trimmed.substring(6));
+          if (json.type === 'content_block_delta' && json.delta?.text) {
+            totalContent += json.delta.text;
+            onChunk(json.delta.text);
+          }
+        } catch (e) {
+          console.error("Parse error:", e);
+        }
+      }
+    }
+  }
+  
+  return totalContent;
+}
+
+function addBrainstormMessage(role, content, isError = false) {
+  const messagesContainer = document.getElementById('sf-brainstorm-messages');
+  if (!messagesContainer) return;
+  
+  const msgDiv = document.createElement('div');
+  msgDiv.className = `sf-brainstorm-message ${role}`;
+  if (isError) {
+    msgDiv.style.background = '#fce8e8';
+    msgDiv.style.color = '#d93025';
+  }
+  
+  // Parse markdown for assistant messages
+  if (role === 'assistant' && typeof marked !== 'undefined') {
+    msgDiv.innerHTML = marked.parse(content);
+  } else {
+    msgDiv.textContent = content;
+  }
+  
+  messagesContainer.appendChild(msgDiv);
+  scrollBrainstormToBottom();
+}
+
+function updateLastBrainstormMessage(content) {
+  const messagesContainer = document.getElementById('sf-brainstorm-messages');
+  if (!messagesContainer) return;
+  
+  const lastMsg = messagesContainer.lastElementChild;
+  if (lastMsg && lastMsg.classList.contains('assistant')) {
+    if (typeof marked !== 'undefined') {
+      lastMsg.innerHTML = marked.parse(content);
+    } else {
+      lastMsg.textContent = content;
+    }
+  } else {
+    addBrainstormMessage('assistant', content);
+  }
+}
+
+function showBrainstormLoading() {
+  const messagesContainer = document.getElementById('sf-brainstorm-messages');
+  if (!messagesContainer) return;
+  
+  const loadingDiv = document.createElement('div');
+  loadingDiv.className = 'sf-brainstorm-loading';
+  loadingDiv.id = 'sf-brainstorm-loading';
+  loadingDiv.innerHTML = `
+    <div class="sf-spinner"></div>
+    <span>Thinking...</span>
+  `;
+  messagesContainer.appendChild(loadingDiv);
+  scrollBrainstormToBottom();
+}
+
+function hideBrainstormLoading() {
+  const loading = document.getElementById('sf-brainstorm-loading');
+  if (loading) {
+    loading.remove();
+  }
+}
+
+function scrollBrainstormToBottom() {
+  const messagesContainer = document.getElementById('sf-brainstorm-messages');
+  if (messagesContainer) {
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+  }
+}
+
+// ============================================================================
+// CODE VIEW
+// ============================================================================
+
+function toggleCodeView() {
+  const story = document.querySelector('.story');
+  const wrapper = document.getElementById('sf-document-wrapper');
+  const btn = document.getElementById('sf-code-btn');
+  if (!story || !wrapper) return;
+
+  let editor = document.getElementById('sf-code-editor');
+
+  if (!codeViewActive) {
+    // Switch to code view
+    if (!editor) {
+      editor = document.createElement('textarea');
+      editor.id = 'sf-code-editor';
+      wrapper.appendChild(editor);
+    }
+    editor.value = story.innerHTML;
+    story.style.display = 'none';
+    editor.style.display = 'block';
+    btn.style.background = '#1a73e8';
+    btn.style.color = 'white';
+    codeViewActive = true;
+  } else {
+    // Switch back to rich view — apply edits
+    story.innerHTML = editor.value;
+    editor.style.display = 'none';
+    story.style.display = '';
+    btn.style.background = '';
+    btn.style.color = '';
+    codeViewActive = false;
+  }
 }
 
 // ============================================================================
@@ -1236,6 +1922,7 @@ async function streamOpenAI(messages, onChunk, apiKey, apiUrl) {
             onChunk(content);
           }
           if (json.usage) {
+            console.log('[StoryFixer] OpenAI usage in chunk:', json.usage);
             inputTokens = json.usage.prompt_tokens || 0;
             outputTokens = json.usage.completion_tokens || 0;
           }
@@ -1246,6 +1933,7 @@ async function streamOpenAI(messages, onChunk, apiKey, apiUrl) {
     }
   }
 
+  console.log('[StoryFixer] OpenAI stream done — inputTokens:', inputTokens, 'outputTokens:', outputTokens, '(0 means API did not return usage)');
   updateUsageStats(messages, totalContent, inputTokens, outputTokens);
   return totalContent;
 }
@@ -1303,8 +1991,10 @@ async function streamAnthropic(messages, onChunk, apiKey, apiUrl) {
             onChunk(json.delta.text);
           } else if (json.type === 'message_start' && json.message?.usage) {
             inputTokens = json.message.usage.input_tokens || 0;
+            console.log('[StoryFixer] Anthropic message_start usage:', json.message.usage);
           } else if (json.type === 'message_delta' && json.usage) {
             outputTokens = json.usage.output_tokens || 0;
+            console.log('[StoryFixer] Anthropic message_delta usage:', json.usage);
           }
         } catch (e) {
           console.error("Parse error:", e);
@@ -1313,19 +2003,29 @@ async function streamAnthropic(messages, onChunk, apiKey, apiUrl) {
     }
   }
 
+  console.log('[StoryFixer] Anthropic stream done — inputTokens:', inputTokens, 'outputTokens:', outputTokens);
   updateUsageStats(messages, totalContent, inputTokens, outputTokens);
   return totalContent;
 }
 
 function updateUsageStats(messages, totalContent, inputTokens, outputTokens) {
   const pricing = getCurrentModelPricing();
-  if (inputTokens === 0) inputTokens = Math.ceil(messages.reduce((acc, m) => acc + m.content.length, 0) / 4);
-  if (outputTokens === 0) outputTokens = Math.ceil(totalContent.length / 4);
+  console.log('[StoryFixer] updateUsageStats called — raw inputTokens:', inputTokens, 'raw outputTokens:', outputTokens);
+  if (inputTokens === 0) {
+    inputTokens = Math.ceil(messages.reduce((acc, m) => acc + m.content.length, 0) / 4);
+    console.log('[StoryFixer] inputTokens was 0, estimated from char count:', inputTokens, '(total chars:', messages.reduce((acc, m) => acc + m.content.length, 0), ')');
+  }
+  if (outputTokens === 0) {
+    outputTokens = Math.ceil(totalContent.length / 4);
+    console.log('[StoryFixer] outputTokens was 0, estimated from char count:', outputTokens, '(total chars:', totalContent.length, ')');
+  }
 
+  console.log('[StoryFixer] final inputTokens:', inputTokens, 'outputTokens:', outputTokens, 'threadTokens before:', threadTokens, 'after:', threadTokens + inputTokens + outputTokens);
   threadTokens += inputTokens + outputTokens;
   updateTokensDisplay();
 
   const cost = (inputTokens * pricing.inputPrice / 1000000) + (outputTokens * pricing.outputPrice / 1000000);
+  console.log('[StoryFixer] pricing:', pricing, 'this request cost:', cost.toFixed(6), 'session total:', (sessionCost + cost).toFixed(6));
   sessionCost += cost;
   updateCostDisplay();
 }
